@@ -35,6 +35,22 @@ Requires Node.js 20.19+ or 22.12+ and MongoDB Atlas.
 To run the server tests (in `server`): `npm test`.
 
 ## Screenshots
+**Landing page** — Hero overview with a blocked overlapping booking example.
+
+![Landing page](screenshots/landing.png)
+
+**Interactive demo** — 5-step walkthrough of booking, conflict blocking, and PIN release.
+
+![Interactive demo](screenshots/interactive-demo.png)
+
+**Dashboard** — Environment status summary cards with active and upcoming bookings.
+
+![Dashboard](screenshots/dashboard.png)
+
+**History** — Searchable booking history table with status filter chips and badges.
+
+![History](screenshots/history.png)
+
 [View all screenshots (PDF)](screenshots/StagingLock-screenshots.pdf)
 
 ## AI development experience
