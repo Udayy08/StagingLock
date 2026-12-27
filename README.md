@@ -22,28 +22,36 @@ React -> Express REST API -> MongoDB. A unique index on `(environment, slots)` r
 | GET, POST | /api/bookings | History or book |
 | PATCH | /api/bookings/:id/release | Cancel or release |
 
-## Setup and run
+## Setup
 Requires Node.js 20.19+ or 22.12+ and MongoDB Atlas.
-1. In `server`: `npm install`, copy `.env.example` to `.env`, fill in `MONGO_URI` and `MONGO_URI_TEST` (use different database names; tests wipe the test one), then `npm run dev`
-2. In `client` (second terminal): `npm install`, `npm run dev`
+1. In `server`: run `npm install`, copy `.env.example` to `.env`, and fill in `MONGO_URI` and `MONGO_URI_TEST` (use different database names; tests wipe the test database).
+2. In `client`: run `npm install`.
+
+## How to run
+1. Terminal 1 (`server`): `npm run dev`
+2. Terminal 2 (`client`): `npm run dev`
 3. Open http://localhost:5173
 
-## Testing
-In `server`: `npm test`. Also tested manually: booking, overlap refusal, cancellation.
+To run the server tests (in `server`): `npm test`.
 
 ## Screenshots
-No screenshots added yet (`screenshots/` folder does not exist in this repo).
+[View all screenshots (PDF)](screenshots/StagingLock-screenshots.pdf)
 
 ## AI development experience
-Code0 could not read my local files, and one request got stuck in a loop, so I pasted code into its chat. I also used Claude for planning and starter code, and Antigravity for running the app, the UI redesign and the PIN feature.
+I used Code0 to understand and review my code. It could not read my local files and once got stuck in a loop, so I pasted code and snippets into its chat. I also used Claude for planning and starter code, and Antigravity for running the app, the UI redesign and the PIN feature.
 
-| Code0 task | How it helped | What I verified | Outcome |
+## Code0 tasks
+| Task | How Code0 helped | What I verified | Outcome |
 |---|---|---|---|
-| Double-booking logic | Explained the unique index | An overlapping booking was refused | No code change |
+| Double-booking logic | Explained the unique index on environment and slots | An overlapping booking was refused in the app | No code change |
+| PIN security review | Confirmed salted scrypt and timing-safe comparison; warned that a 4-digit PIN is weak without rate limiting | Read `pin.js` and tested a wrong and a correct PIN | Added to known limitations |
+| Time slot test cases | Listed alignment, past time, duration and invalid input cases | Found mistakes: its 2024 example dates would be rejected as past unless "now" is passed, and a 24-hour range is 48 slots, not 24 | Used as a checklist, not copied as is |
+| Double submit | Suggested a busy flag and a disabled button | Checked the booking form in `Dashboard.jsx` for this protection | Already implemented (`bookSaving` flag and disabled submit button); no code change |
 
 ## Known limitations
 - No user login or roles
 - No limit on wrong PIN attempts
+- 4-digit PINs are weak if the database is leaked
 - Anyone can delete an environment with no running or upcoming bookings
 - Does not block real deployments
 - After early release, the current 30-minute slot stays reserved
