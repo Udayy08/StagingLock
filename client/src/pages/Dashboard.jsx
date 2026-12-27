@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, fmt } from '../api';
-import Dialog from '../components/Dialog';
+import Modal from '../components/Modal';
+import Toast from '../components/Toast';
 
 const DURATION_OPTIONS = Array.from({ length: 16 }, (_, i) => {
   const minutes = (i + 1) * 30;
@@ -38,7 +39,7 @@ function getAvailableTimes(dateStr, nowMs) {
       if (dt && dt.getTime() > nowMs) {
         slots.push({
           value,
-          label: dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          label: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
         });
       }
     }
@@ -46,7 +47,7 @@ function getAvailableTimes(dateStr, nowMs) {
   return slots;
 }
 
-function initialForm() {
+function createBookingForm(preselectedEnv = '') {
   const now = new Date();
   let date = toLocalDateStr(now);
   let times = getAvailableTimes(date, now.getTime());
@@ -57,36 +58,73 @@ function initialForm() {
     times = getAvailableTimes(date, now.getTime());
   }
   return {
-    environment: '',
+    environment: preselectedEnv,
     person: '',
     branch: '',
     date,
     time: times[0]?.value || '',
     duration: '60',
+    pin: '',
   };
+}
+
+function formatTimeRange(startIso, endIso) {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  const timeOpts = { hour: 'numeric', minute: '2-digit' };
+  const dateOpts = { day: 'numeric', month: 'short' };
+  const startTime = start.toLocaleTimeString([], timeOpts);
+  const endTime = end.toLocaleTimeString([], timeOpts);
+  const startDay = start.toLocaleDateString([], dateOpts);
+  const endDay = end.toLocaleDateString([], dateOpts);
+  if (startDay === endDay) return `${startTime} – ${endTime}, ${startDay}`;
+  return `${startTime}, ${startDay} – ${endTime}, ${endDay}`;
+}
+
+function formatEndsIn(endIso, nowMs) {
+  const diffMin = Math.ceil((new Date(endIso).getTime() - nowMs) / 60000);
+  if (diffMin <= 0) return 'Ending now';
+  if (diffMin < 60) return `Ends in ${diffMin} min`;
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return mins === 0 ? `Ends in ${hrs} hr` : `Ends in ${hrs} hr ${mins} min`;
 }
 
 export default function Dashboard() {
   const [envs, setEnvs] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [form, setForm] = useState(initialForm);
-  const [env, setEnv] = useState({ name: '', url: '' });
-  const [dialog, setDialog] = useState({ open: false });
+  const [toast, setToast] = useState('');
 
-  const closeDialog = useCallback(() => setDialog({ open: false }), []);
-  const showSuccess = useCallback((title, message) => {
-    setDialog({ open: true, variant: 'success', title, message });
-  }, []);
-  const showError = useCallback((title, message) => {
-    setDialog({ open: true, variant: 'error', title, message });
-  }, []);
+  // Book modal state
+  const [bookOpen, setBookOpen] = useState(false);
+  const [bookForm, setBookForm] = useState(() => createBookingForm());
+  const [bookError, setBookError] = useState('');
+  const [bookSaving, setBookSaving] = useState(false);
+
+  // Add environment modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [envForm, setEnvForm] = useState({ name: '', url: '' });
+  const [addError, setAddError] = useState('');
+  const [addSaving, setAddSaving] = useState(false);
+
+  // Confirm modal state: { type: 'release'|'cancel'|'delete', item, envName? }
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmPin, setConfirmPin] = useState('');
+  const [confirmError, setConfirmError] = useState('');
+  const [confirmSaving, setConfirmSaving] = useState(false);
+
+  const dismissToast = useCallback(() => setToast(''), []);
 
   const load = useCallback(
     () =>
       api('/environments')
-        .then(setEnvs)
-        .catch((e) => showError('Could not load environments', e.message)),
-    [showError]
+        .then((data) => {
+          setEnvs(data);
+          setLoadError('');
+        })
+        .catch((e) => setLoadError(e.message)),
+    []
   );
 
   useEffect(() => {
@@ -99,202 +137,303 @@ export default function Dashboard() {
   }, [load]);
 
   const minDate = useMemo(() => toLocalDateStr(new Date(nowMs)), [nowMs]);
-  const availableTimes = useMemo(() => getAvailableTimes(form.date, nowMs), [form.date, nowMs]);
+  const availableTimes = useMemo(() => getAvailableTimes(bookForm.date, nowMs), [bookForm.date, nowMs]);
 
   useEffect(() => {
+    if (!bookOpen) return;
     if (availableTimes.length === 0) {
-      if (form.time !== '') setForm((prev) => ({ ...prev, time: '' }));
+      if (bookForm.time !== '') setBookForm((prev) => ({ ...prev, time: '' }));
       return;
     }
-    if (!availableTimes.some((t) => t.value === form.time)) {
-      setForm((prev) => ({ ...prev, time: availableTimes[0].value }));
+    if (!availableTimes.some((t) => t.value === bookForm.time)) {
+      setBookForm((prev) => ({ ...prev, time: availableTimes[0].value }));
     }
-  }, [availableTimes, form.time]);
+  }, [availableTimes, bookForm.time, bookOpen]);
 
   const computedRange = useMemo(() => {
-    const start = buildDateTime(form.date, form.time);
+    const start = buildDateTime(bookForm.date, bookForm.time);
     if (!start) return null;
-    const end = new Date(start.getTime() + Number(form.duration) * 60 * 1000);
+    const end = new Date(start.getTime() + Number(bookForm.duration) * 60 * 1000);
     return { start, end };
-  }, [form.date, form.time, form.duration]);
+  }, [bookForm.date, bookForm.time, bookForm.duration]);
 
-  async function run(action, successTitle, successMessage, errorTitle = 'Action failed') {
-    try {
-      await action();
-      await load();
-      showSuccess(successTitle, successMessage);
-      return true;
-    } catch (e) {
-      showError(errorTitle, e.message);
-      return false;
-    }
+  function openBookModal(preselectedId = '') {
+    setNowMs(Date.now());
+    setBookError('');
+    setBookForm(createBookingForm(preselectedId));
+    setBookOpen(true);
   }
 
-  async function book(e) {
+  function openAddModal() {
+    setAddError('');
+    setEnvForm({ name: '', url: '' });
+    setAddOpen(true);
+  }
+
+  function openConfirm(type, item, envName) {
+    setConfirmError('');
+    setConfirmPin('');
+    setConfirmState({ type, item, envName });
+  }
+
+  function closeConfirm() {
+    if (confirmSaving) return;
+    setConfirmState(null);
+    setConfirmPin('');
+    setConfirmError('');
+  }
+
+  async function submitBooking(e) {
     e.preventDefault();
+    if (bookSaving) return;
+    setBookError('');
     if (!computedRange) {
-      showError('Invalid time', 'Please choose a valid future date and start time.');
+      setBookError('Please choose a valid future date and start time.');
       return;
     }
-    const body = {
-      environment: form.environment,
-      person: form.person,
-      branch: form.branch,
-      start: computedRange.start.toISOString(),
-      end: computedRange.end.toISOString(),
-    };
-    const ok = await run(
-      () => api('/bookings', 'POST', body),
-      'Environment booked',
-      `Booked from ${fmt(computedRange.start)} to ${fmt(computedRange.end)}.`,
-      'Booking failed'
-    );
-    if (ok) {
-      setNowMs(Date.now());
-      setForm(initialForm());
+    if (!/^\d{4}$/.test(bookForm.pin)) {
+      setBookError('PIN must be exactly 4 digits.');
+      return;
+    }
+    setBookSaving(true);
+    try {
+      await api('/bookings', 'POST', {
+        environment: bookForm.environment,
+        person: bookForm.person,
+        branch: bookForm.branch,
+        start: computedRange.start.toISOString(),
+        end: computedRange.end.toISOString(),
+        pin: bookForm.pin,
+      });
+      await load();
+      setBookOpen(false);
+      setToast('Environment booked');
+    } catch (err) {
+      setBookError(err.message);
+    } finally {
+      setBookSaving(false);
     }
   }
 
-  async function addEnv(e) {
+  async function submitAddEnv(e) {
     e.preventDefault();
-    const ok = await run(
-      () => api('/environments', 'POST', env),
-      'Environment added',
-      `${env.name} is ready to be booked.`,
-      'Could not add environment'
-    );
-    if (ok) setEnv({ name: '', url: '' });
+    if (addSaving) return;
+    setAddError('');
+    setAddSaving(true);
+    try {
+      await api('/environments', 'POST', envForm);
+      await load();
+      setAddOpen(false);
+      setToast(`Added ${envForm.name.trim()}`);
+    } catch (err) {
+      setAddError(err.message);
+    } finally {
+      setAddSaving(false);
+    }
   }
 
-  function confirmBookingAction(b, action) {
-    const isRelease = action === 'Release';
-    setDialog({
-      open: true,
-      variant: 'danger',
-      title: isRelease ? 'Release environment?' : 'Cancel booking?',
-      message: isRelease
-        ? `Release ${b.person}'s booking on "${b.branch}" now? Unused future slots will be freed immediately.`
-        : `Cancel ${b.person}'s booking on "${b.branch}" (${fmt(b.start)} to ${fmt(b.end)})?`,
-      confirmLabel: isRelease ? 'Release' : 'Cancel booking',
-      cancelLabel: 'Keep booking',
-      onConfirm: () => {
-        closeDialog();
-        run(
-          () => api(`/bookings/${b._id}/release`, 'PATCH'),
-          isRelease ? 'Environment released' : 'Booking cancelled',
-          isRelease
-            ? 'The environment is now free for the team.'
-            : 'The reserved time slot has been freed.',
-          isRelease ? 'Release failed' : 'Cancel failed'
-        );
-      },
-    });
+  async function submitConfirm(e) {
+    e.preventDefault();
+    if (!confirmState || confirmSaving) return;
+    setConfirmError('');
+    setConfirmSaving(true);
+    const { type, item } = confirmState;
+    try {
+      if (type === 'delete') {
+        await api(`/environments/${item._id}`, 'DELETE');
+        await load();
+        setConfirmState(null);
+        setToast(`Deleted ${item.name}`);
+      } else {
+        await api(`/bookings/${item._id}/release`, 'PATCH', { pin: confirmPin });
+        await load();
+        setConfirmState(null);
+        setToast(type === 'release' ? 'Environment released' : 'Booking cancelled');
+      }
+    } catch (err) {
+      setConfirmError(err.message);
+    } finally {
+      setConfirmSaving(false);
+    }
   }
 
-  function confirmDeleteEnv(e) {
-    setDialog({
-      open: true,
-      variant: 'danger',
-      title: `Delete ${e.name}?`,
-      message: `This will permanently delete "${e.name}" and its past booking history.`,
-      confirmLabel: 'Delete environment',
-      cancelLabel: 'Keep',
-      onConfirm: () => {
-        closeDialog();
-        run(
-          () => api(`/environments/${e._id}`, 'DELETE'),
-          'Environment deleted',
-          `"${e.name}" was removed.`,
-          'Delete failed'
-        );
-      },
-    });
-  }
-
-  const row = (b, action) => (
-    <div className="row" key={b._id}>
-      <span>
-        <strong>{b.person}</strong> on <code>{b.branch}</code>
-        <br />
-        <span className="muted">{fmt(b.start)} – {fmt(b.end)}</span>
-      </span>
-      <button type="button" className="btn-secondary btn-sm" onClick={() => confirmBookingAction(b, action)}>
-        {action}
-      </button>
-    </div>
-  );
-
+  const totalCount = envs?.length ?? 0;
   const freeCount = envs?.filter((e) => !e.current).length ?? 0;
   const busyCount = envs?.filter((e) => e.current).length ?? 0;
 
   return (
-    <>
-      <div className="page-head">
+    <div className="page-container">
+      <div className="page-header">
         <div>
           <h1>Environments</h1>
-          {envs && (
-            <p className="summary">
-              <span className="badge badge-free">{freeCount} Free</span>
-              <span className="badge badge-busy">{busyCount} In use</span>
-            </p>
-          )}
+          <p className="page-subtitle">Reserve shared test servers and avoid deployment conflicts.</p>
+        </div>
+        <div className="header-actions">
+          <button type="button" className="btn btn-outline" onClick={openAddModal}>
+            + Add environment
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => openBookModal()}>
+            Book environment
+          </button>
         </div>
       </div>
 
-      <div className="dashboard-layout">
-        <section className="dashboard-envs" aria-label="Environments list">
-          {!envs && <p className="muted">Loading environments…</p>}
-          {envs?.length === 0 && (
-            <div className="empty-card">
-              <p>No environments yet. Add your first one using the form on the right.</p>
-            </div>
-          )}
-          <div className="grid">
-            {envs?.map((e) => (
-              <article key={e._id} className={e.current ? 'busy' : 'free'}>
-                <div className="card-head">
-                  <h2>{e.name}</h2>
-                  <span className={`badge ${e.current ? 'badge-busy' : 'badge-free'}`}>
-                    {e.current ? 'In use' : 'Free'}
+      <section className="summary-grid" aria-label="Environment summary">
+        <div className="summary-card">
+          <span className="summary-label">Total</span>
+          <strong className="summary-value">{envs ? totalCount : '—'}</strong>
+        </div>
+        <div className="summary-card summary-free">
+          <span className="summary-label">Free now</span>
+          <strong className="summary-value">{envs ? freeCount : '—'}</strong>
+        </div>
+        <div className="summary-card summary-busy">
+          <span className="summary-label">In use</span>
+          <strong className="summary-value">{envs ? busyCount : '—'}</strong>
+        </div>
+      </section>
+
+      {loadError && (
+        <div className="error-banner" role="alert">
+          <span>Could not load environments: {loadError}</span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={load}>Retry</button>
+        </div>
+      )}
+
+      {!envs && !loadError && (
+        <div className="empty-state loading-state">Loading environments…</div>
+      )}
+
+      {envs?.length === 0 && (
+        <div className="empty-state">
+          <p>No environments yet. Add your first shared server to start booking.</p>
+          <button type="button" className="btn btn-primary" onClick={openAddModal}>
+            + Add environment
+          </button>
+        </div>
+      )}
+
+      {envs?.length > 0 && (
+        <section className="env-grid" aria-label="Environments list">
+          {envs.map((env) => {
+            const isBusy = Boolean(env.current);
+            return (
+              <article key={env._id} className={`env-card ${isBusy ? 'is-busy' : 'is-free'}`}>
+                <div className="env-card-head">
+                  <div className="env-title-group">
+                    <h2>{env.name}</h2>
+                    {env.url && <p className="env-url">{env.url}</p>}
+                  </div>
+                  <span className={`badge ${isBusy ? 'badge-busy' : 'badge-free'}`}>
+                    {isBusy ? 'In use' : 'Free'}
                   </span>
                 </div>
-                {e.url && <p className="env-url">{e.url}</p>}
-                {e.current && row(e.current, 'Release')}
-                {e.next.length > 0 && <h3>Upcoming</h3>}
-                {e.next.map((b) => row(b, 'Cancel'))}
-                <div className="card-foot">
-                  <button type="button" className="link link-danger" onClick={() => confirmDeleteEnv(e)}>
-                    Delete environment
+
+                {isBusy ? (
+                  <div className="booking-box">
+                    <div className="booking-top">
+                      <strong className="booking-person">{env.current.person}</strong>
+                      <span className="chip">{env.current.branch}</span>
+                    </div>
+                    <p className="booking-meta">{formatTimeRange(env.current.start, env.current.end)}</p>
+                    <p className="booking-remaining">{formatEndsIn(env.current.end, nowMs)}</p>
+                    <div className="booking-action-row">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm btn-booking-action"
+                        onClick={() => openConfirm('release', env.current, env.name)}
+                      >
+                        Release
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="available-box">
+                    <span className="available-dot" aria-hidden="true" />
+                    <span>Available now</span>
+                  </div>
+                )}
+
+                {env.next.length > 0 && (
+                  <div className="upcoming-section">
+                    <h3>Upcoming</h3>
+                    <ul className="upcoming-list">
+                      {env.next.map((b) => (
+                        <li key={b._id} className="upcoming-item">
+                          <div className="booking-top">
+                            <strong className="booking-person">{b.person}</strong>
+                            <span className="chip">{b.branch}</span>
+                          </div>
+                          <p className="booking-meta">{formatTimeRange(b.start, b.end)}</p>
+                          <div className="booking-action-row">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm btn-booking-action"
+                              onClick={() => openConfirm('cancel', b, env.name)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="env-card-foot">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => openBookModal(env._id)}
+                  >
+                    Book this server
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-delete-link"
+                    onClick={() => openConfirm('delete', env)}
+                  >
+                    Delete
                   </button>
                 </div>
               </article>
-            ))}
-          </div>
+            );
+          })}
         </section>
+      )}
 
-        <aside className="dashboard-forms" aria-label="Booking and environment forms">
-          <form onSubmit={book}>
-            <h2>Book an environment</h2>
-            <label>
-              Environment
-              <select
-                required
-                value={form.environment}
-                onChange={(e) => setForm({ ...form, environment: e.target.value })}
-              >
-                <option value="">Choose one</option>
-                {envs?.map((e) => (
-                  <option key={e._id} value={e._id}>{e.name}</option>
-                ))}
-              </select>
-            </label>
+      {/* Book Environment Modal */}
+      <Modal
+        open={bookOpen}
+        title="Book environment"
+        onClose={() => !bookSaving && setBookOpen(false)}
+      >
+        <form className="modal-form" onSubmit={submitBooking}>
+          {bookError && (
+            <div className="modal-error" role="alert">{bookError}</div>
+          )}
+          <label>
+            Environment
+            <select
+              required
+              value={bookForm.environment}
+              onChange={(e) => setBookForm({ ...bookForm, environment: e.target.value })}
+            >
+              <option value="">Choose a server</option>
+              {envs?.map((e) => (
+                <option key={e._id} value={e._id}>{e.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="form-two-col">
             <label>
               Your name
               <input
                 required
                 maxLength={40}
-                value={form.person}
-                onChange={(e) => setForm({ ...form, person: e.target.value })}
+                placeholder="e.g. Asha"
+                value={bookForm.person}
+                onChange={(e) => setBookForm({ ...bookForm, person: e.target.value })}
               />
             </label>
             <label>
@@ -302,97 +441,222 @@ export default function Dashboard() {
               <input
                 required
                 maxLength={80}
-                value={form.branch}
-                onChange={(e) => setForm({ ...form, branch: e.target.value })}
+                placeholder="e.g. feat/checkout"
+                value={bookForm.branch}
+                onChange={(e) => setBookForm({ ...bookForm, branch: e.target.value })}
               />
+            </label>
+          </div>
+          <label>
+            Date
+            <input
+              type="date"
+              required
+              min={minDate}
+              value={bookForm.date}
+              onChange={(e) => setBookForm({ ...bookForm, date: e.target.value })}
+            />
+          </label>
+          <div className="form-two-col">
+            <label>
+              Start time
+              <select
+                required
+                value={bookForm.time}
+                disabled={availableTimes.length === 0}
+                onChange={(e) => setBookForm({ ...bookForm, time: e.target.value })}
+              >
+                {availableTimes.length === 0 ? (
+                  <option value="">No times left today</option>
+                ) : (
+                  availableTimes.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))
+                )}
+              </select>
             </label>
             <label>
-              Date
-              <input
-                type="date"
+              Duration
+              <select
                 required
-                min={minDate}
-                value={form.date}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
-              />
+                value={bookForm.duration}
+                onChange={(e) => setBookForm({ ...bookForm, duration: e.target.value })}
+              >
+                {DURATION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
             </label>
-            <div className="form-row">
-              <label>
-                Start time
-                <select
-                  required
-                  value={form.time}
-                  disabled={availableTimes.length === 0}
-                  onChange={(e) => setForm({ ...form, time: e.target.value })}
-                >
-                  {availableTimes.length === 0 ? (
-                    <option value="">No times left today</option>
-                  ) : (
-                    availableTimes.map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
-                    ))
-                  )}
-                </select>
-              </label>
-              <label>
-                Duration
-                <select
-                  required
-                  value={form.duration}
-                  onChange={(e) => setForm({ ...form, duration: e.target.value })}
-                >
-                  {DURATION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {computedRange && (
-              <p className="slot-preview">
-                Ends {fmt(computedRange.end)}
-              </p>
-            )}
-            <button className="button" disabled={availableTimes.length === 0}>
-              Book environment
+          </div>
+          {computedRange && (
+            <p className="field-hint">
+              Ends {fmt(computedRange.end)}
+            </p>
+          )}
+          <label>
+            4-digit PIN
+            <input
+              type="password"
+              inputMode="numeric"
+              pattern="\d{4}"
+              maxLength={4}
+              autoComplete="new-password"
+              required
+              placeholder="••••"
+              value={bookForm.pin}
+              onChange={(e) =>
+                setBookForm({ ...bookForm, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })
+              }
+            />
+            <span className="field-hint">You’ll need this to cancel or release</span>
+          </label>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={bookSaving}
+              onClick={() => setBookOpen(false)}
+            >
+              Cancel
             </button>
-          </form>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={bookSaving || availableTimes.length === 0}
+            >
+              {bookSaving ? 'Booking…' : 'Book environment'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-          <form onSubmit={addEnv}>
-            <h2>Add environment</h2>
-            <label>
-              Name
-              <input
-                required
-                maxLength={40}
-                placeholder="e.g. staging-1"
-                value={env.name}
-                onChange={(e) => setEnv({ ...env, name: e.target.value })}
-              />
-            </label>
-            <label>
-              URL (optional)
-              <input
-                maxLength={200}
-                placeholder="https://staging-1.example.com"
-                value={env.url}
-                onChange={(e) => setEnv({ ...env, url: e.target.value })}
-              />
-            </label>
-            <button className="button">Add environment</button>
-          </form>
-        </aside>
-      </div>
+      {/* Add Environment Modal */}
+      <Modal
+        open={addOpen}
+        title="Add environment"
+        onClose={() => !addSaving && setAddOpen(false)}
+        size="sm"
+      >
+        <form className="modal-form" onSubmit={submitAddEnv}>
+          {addError && (
+            <div className="modal-error" role="alert">{addError}</div>
+          )}
+          <label>
+            Name
+            <input
+              required
+              maxLength={40}
+              placeholder="e.g. staging-1"
+              value={envForm.name}
+              onChange={(e) => setEnvForm({ ...envForm, name: e.target.value })}
+            />
+          </label>
+          <label>
+            URL (optional)
+            <input
+              maxLength={200}
+              placeholder="https://staging-1.example.com"
+              value={envForm.url}
+              onChange={(e) => setEnvForm({ ...envForm, url: e.target.value })}
+            />
+          </label>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={addSaving}
+              onClick={() => setAddOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={addSaving}>
+              {addSaving ? 'Saving…' : 'Add environment'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-      <Dialog
-        open={dialog.open}
-        variant={dialog.variant}
-        title={dialog.title}
-        message={dialog.message}
-        confirmLabel={dialog.confirmLabel}
-        cancelLabel={dialog.cancelLabel}
-        onConfirm={dialog.onConfirm}
-        onClose={closeDialog}
-      />
-    </>
+      {/* Confirmation Modal (Release / Cancel / Delete) */}
+      <Modal
+        open={Boolean(confirmState)}
+        title={
+          confirmState?.type === 'delete'
+            ? `Delete ${confirmState.item.name}?`
+            : confirmState?.type === 'release'
+              ? 'Release environment?'
+              : 'Cancel booking?'
+        }
+        onClose={closeConfirm}
+        size="sm"
+      >
+        {confirmState && (
+          <form className="modal-form" onSubmit={submitConfirm}>
+            {confirmError && (
+              <div className="modal-error" role="alert">{confirmError}</div>
+            )}
+            <p className="confirm-copy">
+              {confirmState.type === 'delete' && (
+                <>
+                  This will permanently remove <strong>{confirmState.item.name}</strong> and its past booking history.
+                </>
+              )}
+              {confirmState.type === 'release' && (
+                <>
+                  Release <strong>{confirmState.item.person}</strong>’s active booking on{' '}
+                  <span className="chip">{confirmState.item.branch}</span>
+                  {confirmState.envName ? ` (${confirmState.envName})` : ''}?
+                </>
+              )}
+              {confirmState.type === 'cancel' && (
+                <>
+                  Cancel <strong>{confirmState.item.person}</strong>’s booking on{' '}
+                  <span className="chip">{confirmState.item.branch}</span> (
+                  {formatTimeRange(confirmState.item.start, confirmState.item.end)})?
+                </>
+              )}
+            </p>
+            {(confirmState.type === 'release' || confirmState.type === 'cancel') && (
+              <label>
+                Booking PIN
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoComplete="off"
+                  autoFocus
+                  placeholder="Enter 4-digit PIN"
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+                <span className="field-hint">
+                  Enter the 4-digit PIN created when this booking was made.
+                </span>
+              </label>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={confirmSaving}
+                onClick={closeConfirm}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-danger" disabled={confirmSaving}>
+                {confirmSaving
+                  ? 'Working…'
+                  : confirmState.type === 'delete'
+                    ? 'Delete'
+                    : confirmState.type === 'release'
+                      ? 'Release'
+                      : 'Cancel booking'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Toast message={toast} onClose={dismissToast} />
+    </div>
   );
 }

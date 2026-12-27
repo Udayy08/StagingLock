@@ -12,6 +12,7 @@ const bookingSchema = new Schema({
   start: { type: Date, required: true },
   end: { type: Date, required: true },
   slots: { type: [Number], required: true }, // start time (ms) of each 30-minute block
+  pinHash: { type: String, select: false },
   releasedAt: Date,
 }, { timestamps: true });
 

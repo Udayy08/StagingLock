@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmt } from '../api';
-import Dialog from '../components/Dialog';
+import Modal from '../components/Modal';
 
 function getStatus(booking, nowMs) {
   if (booking.releasedAt) {
@@ -38,58 +38,75 @@ export default function History() {
   });
 
   return (
-    <>
-      <h1>Booking history</h1>
-      <input
-        className="search-input"
-        aria-label="Search history"
-        placeholder="Search name, branch, environment or status"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {!items && !error && <p className="muted">Loading history…</p>}
-      {shown?.length === 0 && <p className="muted">No bookings found.</p>}
-      {shown?.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Environment</th>
-                <th>Person</th>
-                <th>Branch</th>
-                <th>Start</th>
-                <th>End</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((b) => {
-                const status = getStatus(b, nowMs);
-                return (
-                  <tr key={b._id}>
-                    <td>{b.environment?.name}</td>
-                    <td>{b.person}</td>
-                    <td><code>{b.branch}</code></td>
-                    <td>{fmt(b.start)}</td>
-                    <td>{fmt(b.end)}</td>
-                    <td>
-                      <span className={`badge ${status.className}`}>{status.label}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1>Booking history</h1>
+          <p className="page-subtitle">Latest 100 reservations across all environments.</p>
+        </div>
+        <div className="search-wrap">
+          <input
+            className="search-input"
+            aria-label="Search history"
+            placeholder="Search name, branch, environment or status"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {!items && !error && (
+        <div className="table-card loading-state">Loading booking history…</div>
+      )}
+
+      {shown?.length === 0 && (
+        <div className="empty-state">
+          <p>{items.length === 0 ? 'No bookings recorded yet.' : 'No bookings match your search.'}</p>
         </div>
       )}
 
-      <Dialog
-        open={Boolean(error)}
-        variant="error"
-        title="Could not load history"
-        message={error}
-        onClose={closeError}
-      />
-    </>
+      {shown?.length > 0 && (
+        <div className="table-card">
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Environment</th>
+                  <th>Person</th>
+                  <th>Branch</th>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((b) => {
+                  const status = getStatus(b, nowMs);
+                  return (
+                    <tr key={b._id}>
+                      <td className="td-strong">{b.environment?.name}</td>
+                      <td>{b.person}</td>
+                      <td><span className="chip">{b.branch}</span></td>
+                      <td className="td-nowrap">{fmt(b.start)}</td>
+                      <td className="td-nowrap">{fmt(b.end)}</td>
+                      <td>
+                        <span className={`badge ${status.className}`}>{status.label}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Modal open={Boolean(error)} title="Could not load history" onClose={closeError} size="sm">
+        <div className="modal-error" role="alert">{error}</div>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-primary" onClick={closeError}>OK</button>
+        </div>
+      </Modal>
+    </div>
   );
 }

@@ -7,9 +7,12 @@ export default function Landing() {
         <div className="hero-copy">
           <h1>Know who is on staging before you deploy.</h1>
           <p className="hero-lead">
-            Book a shared test server, name your branch, and stop overwriting each other’s work.
+            Book a shared test server, name your branch, protect it with a PIN, and stop overwriting each other’s work.
           </p>
-          <Link to="/dashboard" className="button hero-cta">Open dashboard</Link>
+          <div className="hero-actions">
+            <Link to="/dashboard" className="btn btn-primary btn-lg">Open dashboard</Link>
+            <Link to="/history" className="btn btn-outline btn-lg">View history</Link>
+          </div>
         </div>
 
         <aside className="conflict-demo" aria-label="Example of a blocked overlapping booking">
@@ -17,18 +20,24 @@ export default function Landing() {
             <strong>staging-1</strong>
             <span className="badge badge-busy">In use</span>
           </div>
-          <div className="demo-booking demo-active">
-            <span className="demo-label">Active booking</span>
-            <strong>Asha</strong> on <code>feat/checkout</code>
-            <span className="muted">2:00 PM – 4:00 PM</span>
+          <div className="booking-box">
+            <div className="booking-top">
+              <strong className="booking-person">Asha</strong>
+              <span className="chip">feat/checkout</span>
+            </div>
+            <p className="booking-meta">6:00 PM – 8:00 PM, 27 Dec</p>
+            <p className="booking-remaining">Ends in 45 min</p>
           </div>
-          <div className="demo-booking demo-blocked">
+          <div className="demo-blocked">
             <div className="demo-blocked-top">
               <span className="demo-label">Overlapping request</span>
-              <span className="badge badge-blocked">Blocked · 409</span>
+              <span className="badge badge-danger">Blocked · 409</span>
             </div>
-            <strong>Rohan</strong> on <code>fix/tax-calc</code>
-            <span className="muted">3:00 PM – 5:00 PM</span>
+            <div className="booking-top">
+              <strong className="booking-person">Rohan</strong>
+              <span className="chip">fix/tax-calc</span>
+            </div>
+            <p className="booking-meta">7:00 PM – 9:00 PM, 27 Dec</p>
             <p className="demo-error">That time is already booked</p>
           </div>
         </aside>
@@ -42,13 +51,13 @@ export default function Landing() {
         </div>
         <div className="step-card">
           <span className="step-num">2</span>
-          <h2>Book a time slot</h2>
-          <p>Pick a date, a 30-minute start time, and duration. Overlaps are rejected automatically.</p>
+          <h2>Book a time slot with a PIN</h2>
+          <p>Pick a date, a 30-minute start time, duration, and a 4-digit PIN. Overlaps are rejected automatically.</p>
         </div>
         <div className="step-card">
           <span className="step-num">3</span>
           <h2>Release early when done</h2>
-          <p>Finish testing ahead of schedule? Release your lock so the next teammate can deploy.</p>
+          <p>Finish testing ahead of schedule? Enter your PIN to release the server for the next teammate.</p>
         </div>
       </section>
     </div>

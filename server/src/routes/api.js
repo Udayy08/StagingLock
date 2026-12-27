@@ -2,6 +2,7 @@ const router = require('express').Router();
 const { isValidObjectId } = require('mongoose');
 const { Environment, Booking } = require('../models');
 const { buildSlots, fail } = require('../slots');
+const { isValidPin, hashPin, verifyPin } = require('../pin');
 
 async function findById(Model, id) {
   const doc = isValidObjectId(id) && (await Model.findById(id));
@@ -41,15 +42,24 @@ router.get('/bookings', async (req, res) => {
 });
 
 router.post('/bookings', async (req, res) => {
-  const { environment, person, branch, start, end } = req.body || {};
+  const { environment, person, branch, start, end, pin } = req.body || {};
   await findById(Environment, environment);
+  if (!isValidPin(pin)) throw fail('PIN must be exactly 4 digits', 400);
   const slots = buildSlots(start, end);
-  res.status(201).json(await Booking.create({ environment, person, branch, start, end, slots }));
+  const pinHash = hashPin(pin);
+  const created = await Booking.create({ environment, person, branch, start, end, slots, pinHash });
+  const safe = created.toObject();
+  delete safe.pinHash;
+  res.status(201).json(safe);
 });
 
 // Future booking: cancelled. Running booking: ended now, unused slots freed.
 router.patch('/bookings/:id/release', async (req, res) => {
-  const booking = await findById(Booking, req.params.id);
+  const booking = isValidObjectId(req.params.id) && (await Booking.findById(req.params.id).select('+pinHash'));
+  if (!booking) throw fail('Booking not found', 404);
+  if (booking.pinHash && !verifyPin(req.body?.pin, booking.pinHash)) {
+    throw fail('Wrong PIN', 403);
+  }
   const now = new Date();
   if (booking.end <= now) throw fail('This booking has already ended', 409);
   if (booking.start > now) {
