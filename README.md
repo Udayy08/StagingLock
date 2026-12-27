@@ -1,42 +1,50 @@
 # StagingLock
-Book shared test environments so teammates don't overwrite each other's deployments.
+Know who is on staging before you deploy. StagingLock lets teams book shared test servers so they don't overwrite each other's work.
 
 ## Features
-Add/delete environments, book 30-minute slots (max 8 h) protected by a 4-digit PIN, live free/in-use status, release or cancel with PIN, searchable history, double-booking protection.
+- Add and delete environments
+- Book by name, branch, date, start time and duration (30 minutes to 8 hours)
+- Double booking blocked, even for simultaneous requests
+- 4-digit PIN to cancel or release
+- Free / In use status and upcoming bookings
+- Searchable history
 
-## Tech and architecture
-React (Vite) -> Express REST API -> MongoDB (Mongoose).
-A unique index on `(environment, slots)` makes the database reject overlapping bookings.
+## Technologies
+React (Vite), Node.js, Express, MongoDB Atlas (Mongoose), Jest, Supertest
+
+## Architecture
+React -> Express REST API -> MongoDB. A unique index on `(environment, slots)` rejects overlapping bookings. PINs are stored only as salted hashes (`scrypt`).
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET/POST | /api/environments | List with status / add |
+| GET, POST | /api/environments | List or add |
 | DELETE | /api/environments/:id | Delete |
-| GET/POST | /api/bookings | History / book (requires 4-digit `pin`) |
-| PATCH | /api/bookings/:id/release | Release or cancel (requires matching `pin`) |
+| GET, POST | /api/bookings | History or book |
+| PATCH | /api/bookings/:id/release | Cancel or release |
 
-## Setup
-Needs Node.js 20.19+ (or 22.12+) and MongoDB Atlas.
-1. `cd server && npm install`, copy `.env.example` to `.env`, fill in both URIs.
-2. `npm run dev`
-3. In a second terminal: `cd client && npm install && npm run dev`, open http://localhost:5173
+## Setup and run
+Requires Node.js 20.19+ or 22.12+ and MongoDB Atlas.
+1. In `server`: `npm install`, copy `.env.example` to `.env`, fill in `MONGO_URI` and `MONGO_URI_TEST` (use different database names; tests wipe the test one), then `npm run dev`
+2. In `client` (second terminal): `npm install`, `npm run dev`
+3. Open http://localhost:5173
 
-## Tests
-`cd server && npm test` (the test database is wiped on each run).
+## Testing
+In `server`: `npm test`. Also tested manually: booking, overlap refusal, cancellation.
 
 ## Screenshots
-TODO: add landing, dashboard, double-booking error and history.
+No screenshots added yet (`screenshots/` folder does not exist in this repo).
 
-## AI development experience (Code0)
-TODO: record only what you actually did.
-| Task | How Code0 helped | What I verified | Outcome |
+## AI development experience
+Code0 could not read my local files, and one request got stuck in a loop, so I pasted code into its chat. I also used Claude for planning and starter code, and Antigravity for running the app, the UI redesign and the PIN feature.
+
+| Code0 task | How it helped | What I verified | Outcome |
 |---|---|---|---|
-| | | | |
+| Double-booking logic | Explained the unique index | An overlapping booking was refused | No code change |
 
 ## Known limitations
-- PIN protects cancel and release; there is no user login yet.
-- Bookings created before PIN support have no PIN and can still be released without one.
-- It does not block real deployments.
-- Releasing early keeps the current 30-minute slot reserved until it ends, although status shows free.
-- Slot boundaries are in UTC (fine for IST).
-- History shows the latest 100 bookings; cancelled future bookings are not kept.
+- No user login or roles
+- No limit on wrong PIN attempts
+- Anyone can delete an environment with no running or upcoming bookings
+- Does not block real deployments
+- After early release, the current 30-minute slot stays reserved
+- History shows the latest 100 bookings; cancelled future bookings are removed
