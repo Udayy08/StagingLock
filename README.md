@@ -1,6 +1,9 @@
 # StagingLock
 Know who is on staging before you deploy. StagingLock lets teams book shared test servers so they don't overwrite each other's work.
 
+**Live demo:** https://staginglock.onrender.com
+(Free hosting: the first load may take about a minute.)
+
 ## Features
 - Add and delete environments
 - Book by name, branch, date, start time and duration (30 minutes to 8 hours)
@@ -32,7 +35,13 @@ Requires Node.js 20.19+ or 22.12+ and MongoDB Atlas.
 2. Terminal 2 (`client`): `npm run dev`
 3. Open http://localhost:5173
 
-To run the server tests (in `server`): `npm test`.
+To run the server tests (in `server`): `npm test`. They cover booking, overlaps, simultaneous requests, input validation and PIN checks.
+
+## Deployment
+Hosted on Render as one web service: Express serves the built React app and the API.
+- Build: `npm --prefix client install --include=dev && npm --prefix client run build && npm --prefix server install`
+- Start: `npm --prefix server start`
+- Environment variable: `MONGO_URI`
 
 ## Screenshots
 **Landing page** — Hero overview with a blocked overlapping booking example.
@@ -54,7 +63,7 @@ To run the server tests (in `server`): `npm test`.
 [View all screenshots (PDF)](screenshots/StagingLock-screenshots.pdf)
 
 ## AI development experience
-I used Code0 to understand and review my code. It could not read my local files and once got stuck in a loop, so I pasted code and snippets into its chat. I also used Claude for planning and starter code, and Antigravity for running the app, the UI redesign and the PIN feature.
+I used Code0 to understand and review my code. It could not read my local files and once got stuck in a loop, so I pasted code and snippets into its chat. I also used Claude for planning and starter code, and Antigravity for running the app, the UI redesign, the PIN feature and deployment setup.
 
 ## Code0 tasks
 | Task | How Code0 helped | What I verified | Outcome |
@@ -72,3 +81,8 @@ I used Code0 to understand and review my code. It could not read my local files 
 - Does not block real deployments
 - After early release, the current 30-minute slot stays reserved
 - History shows the latest 100 bookings; cancelled future bookings are removed
+- Anyone can add environments
+- Bookings made before the PIN feature can be released without a PIN
+- Free hosting sleeps when idle
+
+**Next steps:** user login with roles, and a limit on wrong PIN attempts.
