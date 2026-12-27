@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, fmt } from '../api';
 import Modal from '../components/Modal';
 
+const STATUS_FILTERS = ['All', 'Upcoming', 'In use', 'Completed', 'Released early'];
+
 function getStatus(booking, nowMs) {
   if (booking.releasedAt) {
     return { label: 'Released early', className: 'status-released' };
@@ -20,6 +22,7 @@ function getStatus(booking, nowMs) {
 export default function History() {
   const [items, setItems] = useState(null);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('All');
   const [error, setError] = useState('');
 
   const closeError = useCallback(() => setError(''), []);
@@ -34,7 +37,13 @@ export default function History() {
   const q = query.trim().toLowerCase();
   const shown = items?.filter((b) => {
     const status = getStatus(b, nowMs).label;
-    return `${b.environment?.name || ''} ${b.person} ${b.branch} ${status}`.toLowerCase().includes(q);
+    const matchFilter = filter === 'All' || status === filter;
+    const matchQuery =
+      !q ||
+      `${b.environment?.name || ''} ${b.person} ${b.branch} ${status}`
+        .toLowerCase()
+        .includes(q);
+    return matchFilter && matchQuery;
   });
 
   return (
@@ -45,6 +54,20 @@ export default function History() {
           <p className="page-subtitle">Latest 100 reservations across all environments.</p>
         </div>
         <div className="search-wrap">
+          <svg
+            className="search-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.35-4.35" />
+          </svg>
           <input
             className="search-input"
             aria-label="Search history"
@@ -55,13 +78,27 @@ export default function History() {
         </div>
       </div>
 
+      {/* Status Filter Chips */}
+      <div className="filter-chips" role="group" aria-label="Filter bookings by status">
+        {STATUS_FILTERS.map((label) => (
+          <button
+            key={label}
+            type="button"
+            className={`filter-chip ${filter === label ? 'is-active' : ''}`}
+            onClick={() => setFilter(label)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {!items && !error && (
         <div className="table-card loading-state">Loading booking history…</div>
       )}
 
       {shown?.length === 0 && (
         <div className="empty-state">
-          <p>{items.length === 0 ? 'No bookings recorded yet.' : 'No bookings match your search.'}</p>
+          <p>{items.length === 0 ? 'No bookings recorded yet.' : 'No bookings match your search criteria.'}</p>
         </div>
       )}
 
@@ -84,12 +121,12 @@ export default function History() {
                   const status = getStatus(b, nowMs);
                   return (
                     <tr key={b._id}>
-                      <td className="td-strong">{b.environment?.name}</td>
+                      <td className="td-strong mono-name">{b.environment?.name}</td>
                       <td>{b.person}</td>
                       <td><span className="chip">{b.branch}</span></td>
                       <td className="td-nowrap">{fmt(b.start)}</td>
                       <td className="td-nowrap">{fmt(b.end)}</td>
-                      <td>
+                      <td className="td-nowrap">
                         <span className={`badge ${status.className}`}>{status.label}</span>
                       </td>
                     </tr>

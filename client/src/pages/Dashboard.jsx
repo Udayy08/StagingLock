@@ -3,6 +3,8 @@ import { api, fmt } from '../api';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
 
+const SLOT_MS = 30 * 60 * 1000;
+
 const DURATION_OPTIONS = Array.from({ length: 16 }, (_, i) => {
   const minutes = (i + 1) * 30;
   const hrs = Math.floor(minutes / 60);
@@ -108,7 +110,7 @@ export default function Dashboard() {
   const [addError, setAddError] = useState('');
   const [addSaving, setAddSaving] = useState(false);
 
-  // Confirm modal state: { type: 'release'|'cancel'|'delete', item, envName? }
+  // Confirm modal state
   const [confirmState, setConfirmState] = useState(null);
   const [confirmPin, setConfirmPin] = useState('');
   const [confirmError, setConfirmError] = useState('');
@@ -156,6 +158,24 @@ export default function Dashboard() {
     const end = new Date(start.getTime() + Number(bookForm.duration) * 60 * 1000);
     return { start, end };
   }, [bookForm.date, bookForm.time, bookForm.duration]);
+
+  // Live Hourly Schedule slots (7 half-hour blocks starting from current slot)
+  const timelineSlots = useMemo(() => {
+    const base = Math.floor(nowMs / SLOT_MS) * SLOT_MS;
+    return Array.from({ length: 7 }, (_, i) => {
+      const ms = base + i * SLOT_MS;
+      return {
+        start: ms,
+        end: ms + SLOT_MS,
+        label: new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      };
+    });
+  }, [nowMs]);
+
+  const timelineDateLabel = useMemo(
+    () => new Date(nowMs).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+    [nowMs]
+  );
 
   function openBookModal(preselectedId = '') {
     setNowMs(Date.now());
@@ -260,12 +280,19 @@ export default function Dashboard() {
   const totalCount = envs?.length ?? 0;
   const freeCount = envs?.filter((e) => !e.current).length ?? 0;
   const busyCount = envs?.filter((e) => e.current).length ?? 0;
+  const upcomingCount = envs?.reduce((sum, e) => sum + (e.next?.length ?? 0), 0) ?? 0;
 
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Environments</h1>
+          <div className="title-with-pill">
+            <h1>Environments</h1>
+            <span className="live-pill">
+              <span className="pulse-dot dot-free" aria-hidden="true" />
+              Auto-refreshing
+            </span>
+          </div>
           <p className="page-subtitle">Reserve shared test servers and avoid deployment conflicts.</p>
         </div>
         <div className="header-actions">
@@ -278,9 +305,10 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* 4-Card KPI Strip */}
       <section className="summary-grid" aria-label="Environment summary">
         <div className="summary-card">
-          <span className="summary-label">Total</span>
+          <span className="summary-label">Total Environments</span>
           <strong className="summary-value">{envs ? totalCount : '—'}</strong>
         </div>
         <div className="summary-card summary-free">
@@ -290,6 +318,10 @@ export default function Dashboard() {
         <div className="summary-card summary-busy">
           <span className="summary-label">In use</span>
           <strong className="summary-value">{envs ? busyCount : '—'}</strong>
+        </div>
+        <div className="summary-card summary-upcoming">
+          <span className="summary-label">Upcoming bookings</span>
+          <strong className="summary-value">{envs ? upcomingCount : '—'}</strong>
         </div>
       </section>
 
@@ -314,92 +346,152 @@ export default function Dashboard() {
       )}
 
       {envs?.length > 0 && (
-        <section className="env-grid" aria-label="Environments list">
-          {envs.map((env) => {
-            const isBusy = Boolean(env.current);
-            return (
-              <article key={env._id} className={`env-card ${isBusy ? 'is-busy' : 'is-free'}`}>
-                <div className="env-card-head">
-                  <div className="env-title-group">
-                    <h2>{env.name}</h2>
-                    {env.url && <p className="env-url">{env.url}</p>}
-                  </div>
-                  <span className={`badge ${isBusy ? 'badge-busy' : 'badge-free'}`}>
-                    {isBusy ? 'In use' : 'Free'}
-                  </span>
-                </div>
-
-                {isBusy ? (
-                  <div className="booking-box">
-                    <div className="booking-top">
-                      <strong className="booking-person">{env.current.person}</strong>
-                      <span className="chip">{env.current.branch}</span>
+        <>
+          <section className="env-grid" aria-label="Environments list">
+            {envs.map((env) => {
+              const isBusy = Boolean(env.current);
+              return (
+                <article key={env._id} className={`env-card ${isBusy ? 'is-busy' : 'is-free'}`}>
+                  <div className={`accent-bar ${isBusy ? 'bar-busy' : 'bar-free'}`} />
+                  <div className="env-card-content">
+                    <div className="env-card-head">
+                      <div className="env-title-group">
+                        <h2 className="mono-name">{env.name}</h2>
+                        {env.url && <p className="env-url">{env.url}</p>}
+                      </div>
+                      <span className={`badge ${isBusy ? 'badge-busy' : 'badge-free'}`}>
+                        {isBusy ? 'In use' : 'Free'}
+                      </span>
                     </div>
-                    <p className="booking-meta">{formatTimeRange(env.current.start, env.current.end)}</p>
-                    <p className="booking-remaining">{formatEndsIn(env.current.end, nowMs)}</p>
-                    <div className="booking-action-row">
+
+                    {isBusy ? (
+                      <div className="booking-box">
+                        <div className="booking-top">
+                          <strong className="booking-person">{env.current.person}</strong>
+                          <span className="chip">{env.current.branch}</span>
+                        </div>
+                        <p className="booking-meta">{formatTimeRange(env.current.start, env.current.end)}</p>
+                        <p className="booking-remaining">{formatEndsIn(env.current.end, nowMs)}</p>
+                        <div className="booking-action-row">
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm btn-booking-action"
+                            onClick={() => openConfirm('release', env.current, env.name)}
+                          >
+                            Release
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="available-box">
+                        <span className="dot dot-free" aria-hidden="true" />
+                        <span>Available now</span>
+                      </div>
+                    )}
+
+                    {env.next.length > 0 && (
+                      <div className="upcoming-section">
+                        <h3>Upcoming</h3>
+                        <ul className="upcoming-list">
+                          {env.next.map((b) => (
+                            <li key={b._id} className="upcoming-item">
+                              <div className="booking-top">
+                                <strong className="booking-person">{b.person}</strong>
+                                <span className="chip">{b.branch}</span>
+                              </div>
+                              <p className="booking-meta">{formatTimeRange(b.start, b.end)}</p>
+                              <div className="booking-action-row">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm btn-booking-action"
+                                  onClick={() => openConfirm('cancel', b, env.name)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="env-card-foot">
                       <button
                         type="button"
-                        className="btn btn-outline btn-sm btn-booking-action"
-                        onClick={() => openConfirm('release', env.current, env.name)}
+                        className="btn btn-outline btn-sm"
+                        onClick={() => openBookModal(env._id)}
                       >
-                        Release
+                        Book this server
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-delete-link"
+                        onClick={() => openConfirm('delete', env)}
+                      >
+                        Delete
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="available-box">
-                    <span className="available-dot" aria-hidden="true" />
-                    <span>Available now</span>
-                  </div>
-                )}
+                </article>
+              );
+            })}
+          </section>
 
-                {env.next.length > 0 && (
-                  <div className="upcoming-section">
-                    <h3>Upcoming</h3>
-                    <ul className="upcoming-list">
-                      {env.next.map((b) => (
-                        <li key={b._id} className="upcoming-item">
-                          <div className="booking-top">
-                            <strong className="booking-person">{b.person}</strong>
-                            <span className="chip">{b.branch}</span>
-                          </div>
-                          <p className="booking-meta">{formatTimeRange(b.start, b.end)}</p>
-                          <div className="booking-action-row">
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm btn-booking-action"
-                              onClick={() => openConfirm('cancel', b, env.name)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                <div className="env-card-foot">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => openBookModal(env._id)}
-                  >
-                    Book this server
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-delete-link"
-                    onClick={() => openConfirm('delete', env)}
-                  >
-                    Delete
-                  </button>
+          {/* Live Hourly Schedule Timeline */}
+          <section className="timeline-card" aria-label="Live hourly schedule">
+            <div className="timeline-head">
+              <div>
+                <h2>Live Hourly Schedule — {timelineDateLabel}</h2>
+                <p className="timeline-sub">
+                  Visual overview of active and upcoming locks across all environments ({timelineSlots[0]?.label} – {new Date(timelineSlots[timelineSlots.length - 1]?.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})
+                </p>
+              </div>
+              <div className="timeline-legend">
+                <span><i className="legend-swatch swatch-busy" /> In use</span>
+                <span><i className="legend-swatch swatch-upcoming" /> Upcoming</span>
+                <span><i className="legend-swatch swatch-free" /> Free</span>
+              </div>
+            </div>
+            <div className="table-scroll">
+              <div className="timeline-grid">
+                <div className="timeline-row timeline-labels">
+                  <div>Server</div>
+                  {timelineSlots.map((slot) => (
+                    <div key={slot.start} className="timeline-label-cell">{slot.label}</div>
+                  ))}
                 </div>
-              </article>
-            );
-          })}
-        </section>
+                {envs.map((env) => {
+                  const allBookings = [...(env.current ? [env.current] : []), ...(env.next || [])];
+                  return (
+                    <div key={env._id} className="timeline-row">
+                      <div className="timeline-server mono-name">{env.name}</div>
+                      {timelineSlots.map((slot) => {
+                        const match = allBookings.find((b) => {
+                          const bStart = new Date(b.start).getTime();
+                          const bEnd = new Date(b.end).getTime();
+                          return bStart < slot.end && bEnd > slot.start;
+                        });
+                        if (!match) {
+                          return <div key={slot.start} className="timeline-cell cell-free" />;
+                        }
+                        const isActive = env.current && String(match._id) === String(env.current._id);
+                        return (
+                          <div
+                            key={slot.start}
+                            className={`timeline-cell ${isActive ? 'cell-busy' : 'cell-upcoming'}`}
+                            title={`${match.person} (${match.branch})`}
+                          >
+                            {match.person}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </>
       )}
 
       {/* Book Environment Modal */}
@@ -489,9 +581,7 @@ export default function Dashboard() {
             </label>
           </div>
           {computedRange && (
-            <p className="field-hint">
-              Ends {fmt(computedRange.end)}
-            </p>
+            <p className="field-hint">Ends {fmt(computedRange.end)}</p>
           )}
           <label>
             4-digit PIN
