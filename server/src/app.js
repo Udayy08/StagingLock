@@ -1,11 +1,16 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const api = require('./routes/api');
 
 const app = express();
+const clientDist = path.join(__dirname, '../../client/dist');
+
 app.use(cors());
 app.use(express.json());
 app.use('/api', api);
+app.use(express.static(clientDist));
+app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
 
 // Express 5 forwards async errors here
